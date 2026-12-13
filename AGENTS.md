@@ -1,0 +1,2 @@
+- Mount evaluator guidance in the shared Layout so the demo experience stays consistent across protected pages.
+- Keep browser-generated CSV and JSON serialization and download handling in `src/lib/dataExport.ts` so exports share escaping and file-delivery behavior.

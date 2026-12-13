@@ -1,69 +1,68 @@
-# Welcome to your Lovable project
+# BlueKaktus
 
-## Project info
+**A fashion customer-feedback analytics prototype.** BlueKaktus brings simulated product reviews, sentiment summaries, product comparisons, and report exports into one interactive workspace.
 
-**URL**: https://lovable.dev/projects/dab228ec-835f-47b7-9f1d-a0c71f6612fa
+[Open the live prototype](https://sentiment-scan-glass.lovable.app) · [Open the Lovable project](https://lovable.dev/projects/dab228ec-835f-47b7-9f1d-a0c71f6612fa)
 
-## How can I edit this code?
+> BlueKaktus is currently a demonstration prototype. Its datasets, analysis, sign-in, and integration activity are simulated; it does not collect live marketplace reviews or run a production AI model.
 
-There are several ways of editing your application.
+## The product problem
 
-**Use Lovable**
+Fashion teams receive detailed feedback about fit, comfort, quality, and style, but star ratings alone make those themes difficult to compare across products. BlueKaktus demonstrates how a focused feedback workspace could help teams explore sentiment, spot recurring topics, compare products, and prepare a shareable summary.
 
-Simply visit the [Lovable Project](https://lovable.dev/projects/dab228ec-835f-47b7-9f1d-a0c71f6612fa) and start prompting.
+## What you can explore
 
-Changes made via Lovable will be committed automatically to this repo.
+- **Dashboard:** switch between three fashion sample collections and review their sentiment summaries, trends, keywords, and products.
+- **Sentiment Analysis:** inspect sentiment trends, keyword groups, and individual sample reviews.
+- **Product Insights:** compare product and category performance, examine attributes, and open product details.
+- **Sample Data:** browse collections and preview their product and review records.
+- **Reports:** generate a demo report, view sample reports, create a custom report, and download report data as CSV or JSON.
+- **Evaluator guide:** switch between merchandising and CX/quality perspectives, open a short guided tour, and inspect an explicitly simulated commerce-event feed.
 
-**Use your preferred IDE**
+## 60-second walkthrough
 
-If you want to work locally using your own IDE, you can clone this repo and push changes. Pushed changes will also be reflected in Lovable.
+1. Sign in to the prototype using its demo sign-in form. The current sign-in flow is simulated and is not suitable for real accounts.
+2. On the dashboard, change the sample collection and compare the displayed sentiment and product summaries.
+3. Open **Sentiment Analysis** to explore the generated review themes, then visit **Product Insights** for category and product comparisons.
+4. Open **Reports** or **Sample Data** and download a CSV or JSON export. The browser creates the file from the current in-memory sample records.
+5. Use the evaluator guide to switch personas or view the simulated event feed. Its entries are examples, not live Shopify or Amazon activity.
 
-The only requirement is having Node.js & npm installed - [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating)
+## Data and analysis boundaries
 
-Follow these steps:
+The current app uses generated in-memory data. Review text is sample copy, dates and sentiment scores are generated for demonstration, sentiment labels are assigned from star ratings, and keywords come from predefined lists. There is no live scraping, connected commerce account, external AI inference, or server-side persistence. Saved report changes last only for the current page session.
+
+Collection metadata lists 40 women's apparel products, 35 men's casual products, and 30 accessories products. The current product arrays contain a smaller representative set of six product records per collection; the review arrays contain 650, 520, and 480 generated reviews respectively.
+
+The sign-in screen is also a front-end simulation. Do not enter real credentials or sensitive customer information. Before production use, replace demo sign-in with managed authentication, persist workspace data securely, connect an approved analysis service, and implement verified marketplace integrations and access controls.
+
+## Technology and structure
+
+- **Frontend:** React, TypeScript, and Vite
+- **UI:** Tailwind CSS, shadcn/ui, Radix UI, and Lucide icons
+- **Charts:** Recharts
+- **Navigation:** React Router
+- **State and demo data:** React context and typed in-memory data helpers
+
+```text
+src/
+├── components/     Shared interface, charts, and evaluator guide
+├── contexts/       Demo sign-in state
+├── data/           Generated fashion products, reviews, and analysis helpers
+├── lib/            Shared utilities, including CSV/JSON downloads
+└── pages/          Dashboard, sentiment, product, report, and sample-data views
+```
+
+## Run locally
 
 ```sh
-# Step 1: Clone the repository using the project's Git URL.
-git clone <YOUR_GIT_URL>
-
-# Step 2: Navigate to the project directory.
-cd <YOUR_PROJECT_NAME>
-
-# Step 3: Install the necessary dependencies.
-npm i
-
-# Step 4: Start the development server with auto-reloading and an instant preview.
+npm install
 npm run dev
 ```
 
-**Edit a file directly in GitHub**
+## Next production steps
 
-- Navigate to the desired file(s).
-- Click the "Edit" button (pencil icon) at the top right of the file view.
-- Make your changes and commit the changes.
-
-**Use GitHub Codespaces**
-
-- Navigate to the main page of your repository.
-- Click on the "Code" button (green button) near the top right.
-- Select the "Codespaces" tab.
-- Click on "New codespace" to launch a new Codespace environment.
-- Edit files directly within the Codespace and commit and push your changes once you're done.
-
-## What technologies are used for this project?
-
-This project is built with .
-
-- Vite
-- TypeScript
-- React
-- shadcn-ui
-- Tailwind CSS
-
-## How can I deploy this project?
-
-Simply open [Lovable](https://lovable.dev/projects/dab228ec-835f-47b7-9f1d-a0c71f6612fa) and click on Share -> Publish.
-
-## I want to use a custom domain - is that possible?
-
-We don't support custom domains (yet). If you want to deploy your project under your own domain then we recommend using Netlify. Visit our docs for more details: [Custom domains](https://docs.lovable.dev/tips-tricks/custom-domain/)
+1. Replace simulated authentication and in-memory records with secure managed services.
+2. Add a real, privacy-reviewed sentiment and aspect-analysis pipeline, with evaluation against labeled fashion reviews.
+3. Connect commerce platforms through authorized APIs or verified webhooks; do not scrape without permission.
+4. Persist reports and datasets with workspace-level access controls, retention rules, and audit history.
+5. Validate insights with fashion merchandising, product quality, and customer-experience teams before using them for operational decisions.

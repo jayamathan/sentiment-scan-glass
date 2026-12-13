@@ -77,8 +77,11 @@ const InsightsCard = ({
       <CardHeader className="pb-2">
         <CardTitle className="text-lg flex items-center gap-2">
           <LightbulbIcon className="h-5 w-5 text-yellow-500" />
-          AI-Generated Insights
+          Demo Insights
         </CardTitle>
+        <p className="text-sm text-muted-foreground">
+          Pattern-based examples from generated sample ratings and keyword tags.
+        </p>
       </CardHeader>
       <CardContent>
         <ul className="space-y-3">

@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Layout from "@/components/Layout";
 import DashboardHeader from "@/components/DashboardHeader";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,6 +12,8 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+import { datasets, getDatasetContent, getSentimentBreakdown } from "@/data/mockData";
+import { downloadData, type ExportFormat } from "@/lib/dataExport";
 
 // Report templates and types
 interface ReportTemplate {
@@ -29,7 +31,15 @@ interface SavedReport {
   templateName: string;
   createdAt: string;
   lastRun: string;
+  metrics?: string[];
 }
+
+const metricOptions = [
+  { id: "sentiment", label: "Sentiment Distribution" },
+  { id: "trends", label: "Trend Analysis" },
+  { id: "keywords", label: "Keyword Analysis" },
+  { id: "topProducts", label: "Top Products" },
+];
 
 // Mock data for report templates
 const reportTemplates: ReportTemplate[] = [
@@ -86,11 +96,53 @@ const savedReports: SavedReport[] = [
 const Reports = () => {
   const [activeTab, setActiveTab] = useState<"templates" | "saved">("templates");
   const [searchQuery, setSearchQuery] = useState("");
+  const [savedReportsList, setSavedReportsList] = useState<SavedReport[]>(savedReports);
   const [generatingReport, setGeneratingReport] = useState(false);
   const [reportTemplate, setReportTemplate] = useState<ReportTemplate | null>(null);
   const [viewingReport, setViewingReport] = useState<SavedReport | null>(null);
   const [customReportDialog, setCustomReportDialog] = useState(false);
+  const [customReportName, setCustomReportName] = useState("");
+  const [customReportType, setCustomReportType] = useState<"sentiment" | "product">("sentiment");
+  const [selectedCustomMetrics, setSelectedCustomMetrics] = useState(["sentiment", "trends"]);
+  const generationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { toast } = useToast();
+
+  const reportPreviewData = (() => {
+    const allReviews = datasets.flatMap((dataset) => getDatasetContent(dataset.id).reviews);
+    const products = datasets.flatMap((dataset) => {
+      const { products: collectionProducts, reviews } = getDatasetContent(dataset.id);
+      return collectionProducts.map((product) => {
+        const productReviews = reviews.filter((review) => review.productId === product.id);
+        const positiveReviews = productReviews.filter((review) => review.sentiment === "positive");
+        const rating = productReviews.length
+          ? productReviews.reduce((sum, review) => sum + review.rating, 0) / productReviews.length
+          : 0;
+
+        return {
+          name: product.name,
+          category: product.category,
+          averageRating: rating.toFixed(1),
+          positivePercent: productReviews.length
+            ? Math.round((positiveReviews.length / productReviews.length) * 100)
+            : 0,
+          reviewCount: productReviews.length,
+        };
+      });
+    });
+
+    return {
+      totalReviews: allReviews.length,
+      sentiment: getSentimentBreakdown(allReviews),
+      topProducts: products.sort((a, b) => b.positivePercent - a.positivePercent).slice(0, 3),
+    };
+  })();
+  const sentimentPercent = (count: number) => reportPreviewData.totalReviews
+    ? Number(((count / reportPreviewData.totalReviews) * 100).toFixed(1))
+    : 0;
+
+  useEffect(() => () => {
+    if (generationTimer.current) clearTimeout(generationTimer.current);
+  }, []);
   
   // Filter templates or saved reports based on search query
   const filteredTemplates = reportTemplates.filter(
@@ -98,7 +150,7 @@ const Reports = () => {
                 template.description.toLowerCase().includes(searchQuery.toLowerCase())
   );
   
-  const filteredSavedReports = savedReports.filter(
+  const filteredSavedReports = savedReportsList.filter(
     report => report.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
               report.templateName.toLowerCase().includes(searchQuery.toLowerCase())
   );
@@ -114,30 +166,32 @@ const Reports = () => {
     });
     
     // Simulate report generation with a delay
-    setTimeout(() => {
+    generationTimer.current = setTimeout(() => {
       setGeneratingReport(false);
       setReportTemplate(null);
-      
-      // Create a new "saved" report
-      const newReport = {
-        id: `report-${savedReports.length + 1}`,
+
+      const newReport: SavedReport = {
+        id: `report-${Date.now()}`,
         name: `${template.name} - ${new Date().toLocaleDateString()}`,
         templateId: template.id,
         templateName: template.name,
         createdAt: new Date().toISOString().split('T')[0],
         lastRun: new Date().toISOString().split('T')[0],
       };
-      
-      // In a real app, we would add this to the savedReports array
-      // For demo purposes, we'll just show a success message
+
+      setSavedReportsList((current) => [newReport, ...current]);
+      setActiveTab("saved");
       toast({
         title: "Report generated",
-        description: "Your report has been successfully generated and saved",
+        description: "Added to this session's saved reports.",
       });
-    }, 3000);
+      generationTimer.current = null;
+    }, 1200);
   };
 
   const handleCancelGeneration = () => {
+    if (generationTimer.current) clearTimeout(generationTimer.current);
+    generationTimer.current = null;
     setGeneratingReport(false);
     setReportTemplate(null);
     toast({
@@ -155,19 +209,38 @@ const Reports = () => {
     });
   };
 
-  const handleDownloadReport = (report: SavedReport) => {
-    toast({
-      title: "Downloading report",
-      description: `${report.name} will be downloaded shortly`,
+  const handleDownloadReport = (report: SavedReport, format: ExportFormat) => {
+    const rows = datasets.map((dataset) => {
+      const { products, reviews } = getDatasetContent(dataset.id);
+      const sentiment = getSentimentBreakdown(reviews);
+      const total = reviews.length || 1;
+
+      return {
+        report: report.name,
+        template: report.templateName,
+        dataset: dataset.name,
+        products: products.length,
+        reviews: reviews.length,
+        positive: sentiment.positive,
+        positivePercent: Number(((sentiment.positive / total) * 100).toFixed(1)),
+        neutral: sentiment.neutral,
+        neutralPercent: Number(((sentiment.neutral / total) * 100).toFixed(1)),
+        negative: sentiment.negative,
+        negativePercent: Number(((sentiment.negative / total) * 100).toFixed(1)),
+        includedMetrics: report.metrics?.join("; ") ?? "Default report metrics",
+      };
     });
-    
-    // Simulate download delay
-    setTimeout(() => {
-      toast({
-        title: "Download complete",
-        description: `${report.name} has been downloaded`,
-      });
-    }, 2000);
+    const filePart = report.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const filename = `bluekaktus-${filePart || "report"}.${format}`;
+    const content = format === "json"
+      ? { report, generatedAt: new Date().toISOString(), dataSource: "simulated sample datasets", datasets: rows }
+      : rows;
+
+    downloadData(content, filename, format);
+    toast({
+      title: `${format.toUpperCase()} report downloaded`,
+      description: `${report.name} contains summaries from the simulated sample collections.`,
+    });
   };
 
   const handleCreateCustomReport = () => {
@@ -175,10 +248,25 @@ const Reports = () => {
   };
 
   const handleSaveCustomReport = () => {
+    const today = new Date().toISOString().split("T")[0];
+    const typeLabel = customReportType === "sentiment" ? "Sentiment Analysis" : "Product Performance";
+    const newReport: SavedReport = {
+      id: `custom-${Date.now()}`,
+      name: customReportName.trim(),
+      templateId: `custom-${customReportType}`,
+      templateName: `Custom · ${typeLabel}`,
+      createdAt: today,
+      lastRun: today,
+      metrics: selectedCustomMetrics.map((metric) => metricOptions.find((option) => option.id === metric)?.label ?? metric),
+    };
+    setSavedReportsList((current) => [newReport, ...current]);
+    setActiveTab("saved");
     setCustomReportDialog(false);
+    setCustomReportName("");
+    setSelectedCustomMetrics(["sentiment", "trends"]);
     toast({
       title: "Custom report created",
-      description: "Your custom report has been saved",
+      description: "Added to this session's saved reports.",
     });
   };
 
@@ -331,6 +419,7 @@ const Reports = () => {
                                 variant="outline" 
                                 size="sm"
                                 onClick={() => handleViewReport(report)}
+                                aria-label={`View ${report.name}`}
                                 title="View report"
                               >
                                 <FileText size={16} />
@@ -338,10 +427,20 @@ const Reports = () => {
                               <Button 
                                 variant="outline" 
                                 size="sm"
-                                onClick={() => handleDownloadReport(report)}
-                                title="Download report"
+                                onClick={() => handleDownloadReport(report, "csv")}
+                                aria-label={`Download ${report.name} as CSV`}
+                                title="Download CSV"
                               >
                                 <Download size={16} />
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleDownloadReport(report, "json")}
+                                aria-label={`Download ${report.name} as JSON`}
+                                title="Download JSON"
+                              >
+                                <FileText size={16} />
                               </Button>
                             </div>
                           </TableCell>
@@ -393,8 +492,18 @@ const Reports = () => {
                       <CardTitle className="text-sm">Sentiment Distribution</CardTitle>
                     </CardHeader>
                     <CardContent className="p-6">
-                      <div className="h-[200px] bg-muted/20 rounded-md flex items-center justify-center">
-                        <p className="text-muted-foreground">Chart visualization</p>
+                      <div className="space-y-4">
+                        <div className="flex h-8 overflow-hidden rounded-full bg-muted" aria-label="Sentiment distribution">
+                          <div className="bg-green-500" style={{ width: `${sentimentPercent(reportPreviewData.sentiment.positive)}%` }} />
+                          <div className="bg-amber-400" style={{ width: `${sentimentPercent(reportPreviewData.sentiment.neutral)}%` }} />
+                          <div className="bg-red-500" style={{ width: `${sentimentPercent(reportPreviewData.sentiment.negative)}%` }} />
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 text-sm">
+                          <div><p className="text-muted-foreground">Positive</p><p className="font-semibold">{sentimentPercent(reportPreviewData.sentiment.positive)}%</p></div>
+                          <div><p className="text-muted-foreground">Neutral</p><p className="font-semibold">{sentimentPercent(reportPreviewData.sentiment.neutral)}%</p></div>
+                          <div><p className="text-muted-foreground">Negative</p><p className="font-semibold">{sentimentPercent(reportPreviewData.sentiment.negative)}%</p></div>
+                        </div>
+                        <p className="text-xs text-muted-foreground">Based on {reportPreviewData.totalReviews.toLocaleString()} generated sample reviews.</p>
                       </div>
                     </CardContent>
                   </Card>
@@ -408,30 +517,30 @@ const Reports = () => {
                         <div>
                           <div className="flex items-center justify-between">
                             <span>Positive Sentiment</span>
-                            <span className="font-medium">68%</span>
+                            <span className="font-medium">{sentimentPercent(reportPreviewData.sentiment.positive)}%</span>
                           </div>
                           <div className="mt-1 h-2 w-full bg-gray-200 rounded-full overflow-hidden">
-                            <div className="h-full bg-green-500 rounded-full" style={{ width: '68%' }}></div>
+                            <div className="h-full bg-green-500 rounded-full" style={{ width: `${sentimentPercent(reportPreviewData.sentiment.positive)}%` }}></div>
                           </div>
                         </div>
                         
                         <div>
                           <div className="flex items-center justify-between">
                             <span>Neutral Sentiment</span>
-                            <span className="font-medium">22%</span>
+                            <span className="font-medium">{sentimentPercent(reportPreviewData.sentiment.neutral)}%</span>
                           </div>
                           <div className="mt-1 h-2 w-full bg-gray-200 rounded-full overflow-hidden">
-                            <div className="h-full bg-blue-400 rounded-full" style={{ width: '22%' }}></div>
+                            <div className="h-full bg-blue-400 rounded-full" style={{ width: `${sentimentPercent(reportPreviewData.sentiment.neutral)}%` }}></div>
                           </div>
                         </div>
                         
                         <div>
                           <div className="flex items-center justify-between">
                             <span>Negative Sentiment</span>
-                            <span className="font-medium">10%</span>
+                            <span className="font-medium">{sentimentPercent(reportPreviewData.sentiment.negative)}%</span>
                           </div>
                           <div className="mt-1 h-2 w-full bg-gray-200 rounded-full overflow-hidden">
-                            <div className="h-full bg-red-500 rounded-full" style={{ width: '10%' }}></div>
+                            <div className="h-full bg-red-500 rounded-full" style={{ width: `${sentimentPercent(reportPreviewData.sentiment.negative)}%` }}></div>
                           </div>
                         </div>
                       </div>
@@ -452,33 +561,27 @@ const Reports = () => {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        <TableRow>
-                          <TableCell>Summer Linen Shirt</TableCell>
-                          <TableCell>4.8</TableCell>
-                          <TableCell>Positive (92%)</TableCell>
-                          <TableCell>124</TableCell>
-                        </TableRow>
-                        <TableRow>
-                          <TableCell>Classic Denim Jeans</TableCell>
-                          <TableCell>4.5</TableCell>
-                          <TableCell>Positive (87%)</TableCell>
-                          <TableCell>98</TableCell>
-                        </TableRow>
-                        <TableRow>
-                          <TableCell>Casual Cotton Dress</TableCell>
-                          <TableCell>4.2</TableCell>
-                          <TableCell>Positive (82%)</TableCell>
-                          <TableCell>76</TableCell>
-                        </TableRow>
+                        {reportPreviewData.topProducts.map((product) => (
+                          <TableRow key={`${product.category}-${product.name}`}>
+                            <TableCell>{product.name}</TableCell>
+                            <TableCell>{product.averageRating}</TableCell>
+                            <TableCell>Positive ({product.positivePercent}%)</TableCell>
+                            <TableCell>{product.reviewCount}</TableCell>
+                          </TableRow>
+                        ))}
                       </TableBody>
                     </Table>
                   </div>
                 </div>
               </div>
               <DialogFooter>
-                <Button variant="outline" onClick={() => handleDownloadReport(viewingReport)}>
+                <Button variant="outline" onClick={() => handleDownloadReport(viewingReport, "csv")}>
                   <Download size={16} className="mr-2" />
-                  Download PDF
+                  Download CSV
+                </Button>
+                <Button onClick={() => handleDownloadReport(viewingReport, "json")}>
+                  <FileText size={16} className="mr-2" />
+                  Download JSON
                 </Button>
               </DialogFooter>
             </DialogContent>
@@ -496,18 +599,35 @@ const Reports = () => {
             </DialogHeader>
             <div className="py-4 space-y-4">
               <div className="space-y-2">
-                <Label>Report Name</Label>
-                <Input placeholder="Enter report name" />
+                <Label htmlFor="custom-report-name">Report Name</Label>
+                <Input
+                  id="custom-report-name"
+                  placeholder="Enter report name"
+                  value={customReportName}
+                  onChange={(event) => setCustomReportName(event.target.value)}
+                />
               </div>
               
               <div className="space-y-2">
                 <Label>Report Type</Label>
                 <div className="grid grid-cols-2 gap-2">
-                  <Button variant="outline" className="justify-start">
+                  <Button
+                    type="button"
+                    variant={customReportType === "sentiment" ? "default" : "outline"}
+                    className="justify-start"
+                    aria-pressed={customReportType === "sentiment"}
+                    onClick={() => setCustomReportType("sentiment")}
+                  >
                     <BarChart2 className="mr-2 h-4 w-4" />
                     Sentiment Analysis
                   </Button>
-                  <Button variant="outline" className="justify-start">
+                  <Button
+                    type="button"
+                    variant={customReportType === "product" ? "default" : "outline"}
+                    className="justify-start"
+                    aria-pressed={customReportType === "product"}
+                    onClick={() => setCustomReportType("product")}
+                  >
                     <FileText className="mr-2 h-4 w-4" />
                     Product Performance
                   </Button>
@@ -517,28 +637,26 @@ const Reports = () => {
               <div className="space-y-2">
                 <Label>Included Metrics</Label>
                 <div className="grid gap-2">
-                  <div className="flex items-center space-x-2">
-                    <input type="checkbox" id="sentiment" className="rounded border-gray-300" checked />
-                    <Label htmlFor="sentiment">Sentiment Distribution</Label>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <input type="checkbox" id="trends" className="rounded border-gray-300" checked />
-                    <Label htmlFor="trends">Trend Analysis</Label>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <input type="checkbox" id="keywords" className="rounded border-gray-300" />
-                    <Label htmlFor="keywords">Keyword Analysis</Label>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <input type="checkbox" id="topProducts" className="rounded border-gray-300" />
-                    <Label htmlFor="topProducts">Top Products</Label>
-                  </div>
+                  {metricOptions.map((metric) => (
+                    <div className="flex items-center space-x-2" key={metric.id}>
+                      <input
+                        type="checkbox"
+                        id={metric.id}
+                        className="rounded border-gray-300"
+                        checked={selectedCustomMetrics.includes(metric.id)}
+                        onChange={(event) => setSelectedCustomMetrics((current) => event.target.checked
+                          ? [...current, metric.id]
+                          : current.filter((value) => value !== metric.id))}
+                      />
+                      <Label htmlFor={metric.id}>{metric.label}</Label>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setCustomReportDialog(false)}>Cancel</Button>
-              <Button onClick={handleSaveCustomReport}>Create Report</Button>
+                  <Button onClick={handleSaveCustomReport} disabled={!customReportName.trim()}>Create Report</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>

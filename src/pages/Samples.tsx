@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Layout from "@/components/Layout";
 import DashboardHeader from "@/components/DashboardHeader";
-import { DatasetInfo, datasets } from "@/data/mockData";
+import { DatasetInfo, datasets, getDatasetContent } from "@/data/mockData";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
+import { downloadData, type ExportFormat } from "@/lib/dataExport";
 
 const Samples = () => {
   const [searchQuery, setSearchQuery] = useState("");
@@ -39,6 +40,15 @@ const Samples = () => {
   );
   
   const totalPages = Math.ceil(filteredDatasets.length / itemsPerPage);
+  const previewContent = previewDataset ? getDatasetContent(previewDataset.id) : null;
+  const previewProducts = previewContent?.products ?? [];
+  const previewReviews = previewContent?.reviews ?? [];
+
+  const getAverageRating = (productId: string) => {
+    const ratings = previewReviews.filter((review) => review.productId === productId);
+    if (ratings.length === 0) return "—";
+    return (ratings.reduce((sum, review) => sum + review.rating, 0) / ratings.length).toFixed(1);
+  };
 
   const handleViewDetails = (dataset: DatasetInfo) => {
     setSelectedDataset(dataset);
@@ -53,20 +63,38 @@ const Samples = () => {
     setImportDialogOpen(true);
   };
 
-  const handleExport = (dataset?: DatasetInfo) => {
-    const datasetName = dataset ? dataset.name : "all-datasets";
-    toast({
-      title: "Export Started",
-      description: `Exporting ${datasetName} as CSV...`,
-    });
-    
-    // Simulate export delay
-    setTimeout(() => {
-      toast({
-        title: "Export Complete",
-        description: `${datasetName}.csv has been downloaded.`,
+  const handleExport = (format: ExportFormat, dataset?: DatasetInfo) => {
+    const exportDatasets = dataset ? [dataset] : datasets;
+    const rows = exportDatasets.flatMap((item) => {
+      const { products, reviews } = getDatasetContent(item.id);
+      const productById = new Map(products.map((product) => [product.id, product]));
+
+      return reviews.map((review) => {
+        const product = productById.get(review.productId);
+        return {
+          dataset: item.name,
+          reviewId: review.id,
+          productId: review.productId,
+          productName: product?.name ?? "Unknown product",
+          category: product?.category ?? "",
+          price: product?.price ?? "",
+          rating: review.rating,
+          sentiment: review.sentiment,
+          sentimentScore: review.sentimentScore.toFixed(2),
+          date: review.date,
+          reviewText: review.text,
+          keywords: review.keywords,
+        };
       });
-    }, 1500);
+    });
+
+    const fileScope = dataset ? dataset.id : "all-sample-collections";
+    const filename = `bluekaktus-${fileScope}-reviews.${format}`;
+    downloadData(rows, filename, format);
+    toast({
+      title: `${format.toUpperCase()} export ready`,
+      description: `Downloaded ${rows.length.toLocaleString()} sample reviews from ${dataset?.name ?? "all collections"}.`,
+    });
   };
 
   const handleUseDataset = (dataset: DatasetInfo) => {
@@ -120,13 +148,23 @@ const Samples = () => {
                   <Upload size={16} className="mr-2" />
                   Import
                 </Button>
-                <Button 
-                  variant="outline" 
+                <Button
+                  variant="outline"
                   size="sm"
-                  onClick={() => handleExport()}
+                  aria-label="Export all sample reviews as CSV"
+                  onClick={() => handleExport("csv")}
                 >
                   <Download size={16} className="mr-2" />
-                  Export
+                  Export CSV
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label="Export all sample reviews as JSON"
+                  onClick={() => handleExport("json")}
+                >
+                  <Download size={16} className="mr-2" />
+                  Export JSON
                 </Button>
               </div>
             </div>
@@ -358,13 +396,13 @@ const Samples = () => {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {[...Array(12)].map((_, i) => (
-                      <TableRow key={i}>
-                        <TableCell>PRD-{(10000 + i).toString().substring(1)}</TableCell>
-                        <TableCell>{['Summer Dress', 'Casual Jeans', 'Evening Gown', 'Leather Jacket', 'Cotton Blouse'][i % 5]} {i}</TableCell>
-                        <TableCell>{['Dresses', 'Pants', 'Formal', 'Outerwear', 'Tops'][i % 5]}</TableCell>
-                        <TableCell>${Math.floor(20 + Math.random() * 180)}</TableCell>
-                        <TableCell>{(3 + Math.random() * 2).toFixed(1)} ★</TableCell>
+                    {previewProducts.slice(0, 12).map((product) => (
+                      <TableRow key={product.id}>
+                        <TableCell>{product.id}</TableCell>
+                        <TableCell>{product.name}</TableCell>
+                        <TableCell>{product.category}</TableCell>
+                        <TableCell>${product.price.toFixed(2)}</TableCell>
+                        <TableCell>{getAverageRating(product.id)} ★</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -383,23 +421,15 @@ const Samples = () => {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {[...Array(12)].map((_, i) => (
-                      <TableRow key={i}>
-                        <TableCell>REV-{(10000 + i).toString().substring(1)}</TableCell>
-                        <TableCell>{['Summer Dress', 'Casual Jeans', 'Evening Gown', 'Leather Jacket', 'Cotton Blouse'][i % 5]} {i % 5}</TableCell>
-                        <TableCell>{1 + Math.floor(Math.random() * 5)} ★</TableCell>
+                    {previewReviews.slice(0, 12).map((review) => (
+                      <TableRow key={review.id}>
+                        <TableCell>{review.id}</TableCell>
+                        <TableCell>{previewContent?.products.find((product) => product.id === review.productId)?.name ?? "Unknown product"}</TableCell>
+                        <TableCell>{review.rating} ★</TableCell>
                         <TableCell className="max-w-[300px] truncate">
-                          {[
-                            "Love this product! The quality is amazing.",
-                            "Good fit but the color was not what I expected.",
-                            "Comfortable but ran a bit small.",
-                            "Perfect for the occasion, highly recommend.",
-                            "Disappointed with the material quality."
-                          ][i % 5]}
+                          {review.text} · {review.sentiment} · {review.keywords.join(", ")}
                         </TableCell>
-                        <TableCell>
-                          {new Date(2023, (i % 12), 1 + (i % 28)).toLocaleDateString()}
-                        </TableCell>
+                        <TableCell>{new Date(review.date).toLocaleDateString()}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -414,12 +444,13 @@ const Samples = () => {
               >
                 Close
               </Button>
-              <Button onClick={() => {
-                handleExport(previewDataset!);
-                setFilePreviewOpen(false);
-              }}>
+              <Button variant="outline" onClick={() => previewDataset && handleExport("csv", previewDataset)}>
                 <Download size={16} className="mr-2" />
-                Export Data
+                Export CSV
+              </Button>
+              <Button onClick={() => previewDataset && handleExport("json", previewDataset)}>
+                <Download size={16} className="mr-2" />
+                Export JSON
               </Button>
             </DialogFooter>
           </DialogContent>
